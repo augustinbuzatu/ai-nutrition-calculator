@@ -148,41 +148,33 @@ async function checkSupabaseSettings() {
 async function checkAiKey() {
   const local = readEnv(".env.local");
   const env = new Map(local);
-  for (const key of ["APP_ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) {
-    if (process.env[key])
-      env.set(key, /** @type {string} */ (process.env[key]));
-  }
+  if (process.env.GROQ_API_KEY)
+    env.set("GROQ_API_KEY", process.env.GROQ_API_KEY);
   if (hasAiKey(env)) {
     done("AI key", "found");
     return;
   }
-  if (local.has("APP_ANTHROPIC_API_KEY")) {
+  if (local.has("GROQ_API_KEY")) {
     // Skipped before: no need to ask every time.
     done("AI key", "none, so meals are added by hand (see .env.local)");
     return;
   }
 
   console.log(
-    "\nTo describe meals in words, the app needs an Anthropic API key\n(console.anthropic.com -> API Keys). It stays in .env.local, on this computer only.\n",
+    "\nTo describe meals in words, the app needs a free Groq API key\n(console.groq.com -> API Keys). It stays in .env.local, on this computer only.\n",
   );
   const key = await ask("Paste it, or press Enter to skip: ", { secret: true });
   const template = existsSync(".env.local")
     ? readText(".env.local")
     : readText(".env.example");
-  writeFileSync(
-    ".env.local",
-    withEnvValue(template, "APP_ANTHROPIC_API_KEY", key),
-  );
+  writeFileSync(".env.local", withEnvValue(template, "GROQ_API_KEY", key));
   if (key === "") {
     done(
       "AI key",
       "skipped: meals are added by hand until one is in .env.local",
     );
-  } else if (!key.startsWith("sk-ant-")) {
-    done(
-      "AI key",
-      "saved, but Anthropic keys start with sk-ant-: check .env.local",
-    );
+  } else if (!key.startsWith("gsk_")) {
+    done("AI key", "saved, but Groq keys start with gsk_: check .env.local");
   } else {
     done("AI key", "saved in .env.local");
   }

@@ -126,6 +126,13 @@ describe("committedEnvProblems", () => {
     expect(
       committedEnvProblems("NEXT_PUBLIC_SUPABASE_URL=sk-ant-api03-x\n"),
     ).toHaveLength(1);
+    expect(
+      committedEnvProblems(
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=gsk_abcdefghijklmnopqrstuvwxyz\n",
+      ),
+    ).toEqual([
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY holds a secret: it belongs in .env.local.",
+    ]);
   });
 
   it("finds nothing to leak in the .env committed to this repository", () => {
@@ -135,12 +142,12 @@ describe("committedEnvProblems", () => {
 });
 
 describe("hasAiKey", () => {
-  it("needs an Anthropic or an OpenAI key", () => {
+  it("needs the Groq key", () => {
     expect(hasAiKey(new Map())).toBe(false);
-    expect(hasAiKey(new Map([["APP_ANTHROPIC_API_KEY", ""]]))).toBe(false);
+    expect(hasAiKey(new Map([["GROQ_API_KEY", ""]]))).toBe(false);
+    expect(hasAiKey(new Map([["GROQ_API_KEY", "gsk_1"]]))).toBe(true);
     expect(hasAiKey(new Map([["APP_ANTHROPIC_API_KEY", "sk-ant-1"]]))).toBe(
-      true,
+      false,
     );
-    expect(hasAiKey(new Map([["OPENAI_API_KEY", "sk-1"]]))).toBe(true);
   });
 });

@@ -86,8 +86,9 @@ const PUBLIC_VARIABLES = new Set([
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
 ]);
 
-/** What a secret looks like: Supabase secret keys, Anthropic and OpenAI keys. */
-const SECRET = /sb_secret_|sk-ant-|sk-(proj-)?[A-Za-z0-9]{20,}/;
+/** What a secret looks like: Supabase secret keys, Groq, Anthropic and OpenAI keys. */
+const SECRET =
+  /sb_secret_|gsk_[A-Za-z0-9]{20,}|sk-ant-|sk-(proj-)?[A-Za-z0-9]{20,}/;
 
 /**
  * Why `text`, the committed .env, would leak something, or an empty list.
@@ -109,10 +110,10 @@ export function committedEnvProblems(text) {
 }
 
 /**
- * Whether an AI key is set, from the environment or .env.local. Without one
- * the app still works, with meals added by hand.
+ * Whether the Groq key that reads meals is set, from the environment or
+ * .env.local. Without it the app still works, with meals added by hand.
  * @param {Map<string, string>} env
  */
 export function hasAiKey(env) {
-  return Boolean(env.get("APP_ANTHROPIC_API_KEY") || env.get("OPENAI_API_KEY"));
+  return Boolean(env.get("GROQ_API_KEY"));
 }
