@@ -18,7 +18,7 @@ LLMs are great at understanding language and bad at arithmetic, so this app spli
 
 ## Tech stack
 
-- **Now:** Next.js 16 (App Router, Server Actions, React Compiler) · TypeScript · Tailwind CSS v4 · shadcn/ui · Zod · Supabase (PostgreSQL with Row Level Security, Auth with email and password) · Vercel AI SDK + OpenAI (Claude Haiku for now) · Vitest · PGlite · ESLint · Prettier · GitHub Actions
+- **Now:** Next.js 16 (App Router, Server Actions, React Compiler) · TypeScript · Tailwind CSS v4 · shadcn/ui · Zod · Supabase (PostgreSQL with Row Level Security, Auth with email and password) · Vercel AI SDK + Groq (`gpt-oss-120b`, free plan), and Claude Haiku for web lookups until a free replacement · Vitest · PGlite · ESLint · Prettier · GitHub Actions
 - **Planned:** Google sign-in · Vercel
 
 ## Getting started
@@ -29,7 +29,7 @@ On Windows, two steps:
 2. Double-click **`start.cmd`**. In VS Code, **Ctrl+Shift+B** does the same. It:
    - installs Node.js with winget, after asking, if it is missing or older than 22;
    - installs the dependencies, the first time and whenever they change;
-   - the first time, asks for an Anthropic API key, which stays on that computer in `.env.local`; press Enter to skip it, and meals are added by hand;
+   - the first time, asks for a free Groq API key, which stays on that computer in `.env.local`; press Enter to skip it, and meals are added by hand;
    - starts the app and opens [http://localhost:3000](http://localhost:3000).
 
    If Windows asks whether to run a file from the internet, choose to run it.
@@ -42,7 +42,8 @@ There is no Supabase account to create: every copy uses the maintainer's Supabas
 
 - **New migrations:** double-click `update-database.cmd`, or run `npm run db:push`. The first time it signs in to Supabase in the browser and asks for the database password. Then it links the project named in `.env` and applies `supabase/migrations/`.
 - **The Supabase dashboard,** under Authentication → URL Configuration: the Site URL, and `http://localhost:3000/**` among the Redirect URLs, so confirmation emails come back to local copies.
-- **The Anthropic Console:** web search on (Settings → Privacy), for the restaurant and shop lookups, and a monthly spend limit.
+- **The Groq console:** the API key (console.groq.com → API Keys, free, no card), and the free plan's limits under Settings → Limits.
+- **The Anthropic Console,** until a free lookup replaces Claude's: web search on (Settings → Privacy), and a monthly spend limit.
 - **Turning the AI on for someone:** after they sign up, open Table Editor → `ai_access` → Insert row. Paste their `user_id` (Authentication → Users) and, optionally, a `note` such as "Mama". Deleting the row turns it off.
 - **The daily limits:** Table Editor → `ai_limits`, one row. Changes apply at once, with no deploy.
 - **The demo account:** create a user under Authentication → Add user (auto-confirmed), give it an `ai_access` row, and put its email and password in `DEMO_EMAIL` and `DEMO_PASSWORD` on the server. The login page then shows "Try the demo".
@@ -88,14 +89,14 @@ The proxy is a convenience, not the security boundary: the database checks every
 
 ## Who may use the AI
 
-Anyone can sign up, and every AI call costs money, so the database decides who may use it, and how much:
+Anyone can sign up. Reading a meal is free on Groq's plan, but its daily quota is small, and a web lookup still costs money, so the database decides who may use the AI, and how much:
 
 - **Only approved accounts.** The owner adds a row to `ai_access`. It is not a column in `profiles`, which users may update, so nobody can approve themselves; users cannot even read the table. Accounts without it get the manual form, with a note saying why.
 - **Daily limits, counted before each call.** By default, 30 descriptions and 10 web lookups per user, and 200 and 20 for everyone together, in `ai_limits`. `use_ai()` takes one use, or says why not, in one statement per counter. Its `uses < limit` check locks the row, so two requests at once cannot both take the last use. The day follows Romania's time zone.
 - **The log page shows what is left** ("29 descriptions left today"), and a card says when a lookup was skipped ("Today's lookups are used up, so kfc.ro was not searched and the values are estimated.").
 - **When the limits cannot be checked, there is no AI.** A refusal, an unexpected answer or a database error all leave the manual form.
 
-The worst a day can cost, at the default limits, is about 200 descriptions at 0.03 cents and 20 lookups at up to 5 cents: about $1.
+The worst a day can cost, at the default limits, is 20 lookups at up to 5 cents: about $1. The descriptions are free.
 
 ### The demo account
 
@@ -109,12 +110,13 @@ The app installs on a phone's home screen and opens full screen. It has a web ap
 
 `src/lib/parser/` turns a description such as _"150 g piept de pui și 2 ouă"_ into the fields of the manual meal form, one set per food, so the same rules check what the model says and what a person types.
 
-- The model (OpenAI's `gpt-6-luna`, or Claude Haiku 5.5 until the OpenAI key is in place, through the Vercel AI SDK) reads the text and gives, for each food, a name, an amount, a unit and typical values per 100 g, per 100 ml or per serving. It never multiplies: the calculator does.
+- The model (`openai/gpt-oss-120b`, an open-weight model, on Groq's free plan, through the Vercel AI SDK) reads the text and gives, for each food, a name, an amount, a unit and typical values per 100 g, per 100 ml or per serving. It never multiplies: the calculator does.
 - Structured Outputs in strict mode make the answer match a Zod schema. The schema has types only: limits and plausibility are checked food by food afterwards, so one odd value does not throw away the rest.
 - The model gives only the unit; the basis (per 100 g, per 100 ml or per serving) follows from it, so the two can never disagree.
-- The description is sent as the user's message, apart from the instructions. Requests set `store: false`, so OpenAI does not keep the response, and cap the answer at 4,000 tokens. Claude runs at medium effort: at low, it sometimes gave a whole serving the values per 100 g, and passed 18 to 20 of the 22 eval cases, against 21 or 22 at medium.
-- The tests replace the model with the AI SDK's mock, and `fetch` with a fake OpenAI or Anthropic API, so they run offline and for free, and check the exact request the app sends.
-- Switching providers is one line, since the AI SDK keeps the rest of the code the same. The Anthropic provider gets its key and address explicitly, never from `ANTHROPIC_API_KEY` or `ANTHROPIC_BASE_URL`: hosted dev environments often set those for other tools.
+- The description is sent as the user's message, apart from the instructions, and the answer is capped at 4,000 tokens. Groq's terms rule out training on what the app sends, and it keeps nothing by default.
+- The model reasons at medium effort. Claude, which read the meals before, sometimes gave a whole serving the values per 100 g at low effort, and passed 18 to 20 of the 22 eval cases, against 21 or 22 at medium.
+- The tests replace the model with the AI SDK's mock, and `fetch` with a fake Groq or Anthropic API, so they run offline and for free, and check the exact request the app sends.
+- Switching providers is one line, since the AI SDK keeps the rest of the code the same: OpenAI, then Claude, then Groq. The Anthropic provider, still used for web lookups, gets its key and address explicitly, never from `ANTHROPIC_API_KEY` or `ANTHROPIC_BASE_URL`: hosted dev environments often set those for other tools.
 
 On the log page, each food the parser finds becomes a card to check. A card shows the estimate folded, with what the model assumed ("Assumed cooked weight."), and opens by itself when something needs fixing. Foods can also be added by hand, and without an API key that is all the page offers. All the cards are saved together, in one `INSERT`, and each keeps the description it came from, to evaluate the parser later.
 
@@ -155,11 +157,11 @@ Unit tests prove the code around the model works; they cannot tell whether the m
 - **Values:** what each food adds, in kcal and protein, within a range built from USDA FoodData Central values. The ranges are wide on purpose, to catch gross errors (kJ for kcal, raw rice read as cooked, a portion counted twice), not a few percent.
 - **Hard cases:** Romanian dishes (mici, sarmale, ciorbă de burtă), decimal commas, household measures, restaurants and shops (whose names decide where to search), text that tries to give the model orders, and text with no food at all.
 
-The report lists what the model found for each case, with what one serving is ("2 servings of “1 ou”"), then the score, the tokens, the cost and the time per call. `EVAL_MODEL=claude-opus-5-5 npm run eval` compares another model, from either provider. The evals never run in CI: they cost money and their answers vary from run to run. The grading code itself is unit-tested.
+The report lists what the model found for each case, with what one serving is ("2 servings of “1 ou”"), then the score, the tokens, the cost and the time per call. `EVAL_MODEL=openai/gpt-oss-20b npm run eval` compares another Groq model, and `EVAL_MODEL=claude-haiku-5-5` compares Claude while its key is set. The evals never run in CI: they use up the free daily quota, or money on Claude, and their answers vary from run to run. On Groq's free plan they run one case at a time, within its tokens per minute. The grading code itself is unit-tested.
 
 ### Baseline
 
-Claude Haiku 5.5 at medium effort, November 2026, 25 cases over 6 runs:
+The baseline for `gpt-oss-120b` on Groq comes with the first runs on its key. Before it, Claude Haiku 5.5 at medium effort, November 2026, 25 cases over 6 runs:
 
 | Cases passed (of 25)                    | Cost per run | Time per call (average) |
 | --------------------------------------- | ------------ | ----------------------- |
