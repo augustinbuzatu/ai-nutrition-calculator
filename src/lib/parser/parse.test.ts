@@ -273,37 +273,34 @@ describe("parseMealDescription", () => {
   });
 });
 
-describe("parseMealDescription with OpenAI", () => {
+describe("parseMealDescription with Groq", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
-  it("asks for strict JSON, low reasoning and no stored response", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "sk-test");
-    // OpenAI wins when both keys are set: Claude only fills in until then.
-    vi.stubEnv("APP_ANTHROPIC_API_KEY", "sk-ant-app");
+  it("asks gpt-oss-120b for strict JSON at medium effort", async () => {
+    vi.stubEnv("GROQ_API_KEY", "gsk_test");
+    vi.stubEnv("GROQ_BASE_URL", "");
     const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
       async () =>
         Response.json({
-          id: "resp_1",
-          created_at: 1_760_000_000,
-          model: "gpt-6-luna",
-          output: [
+          id: "chatcmpl-1",
+          object: "chat.completion",
+          created: 1_760_000_000,
+          model: "openai/gpt-oss-120b",
+          choices: [
             {
-              type: "message",
-              role: "assistant",
-              id: "msg_1",
-              content: [
-                {
-                  type: "output_text",
-                  text: JSON.stringify({ foods: [chicken] }),
-                  annotations: [],
-                },
-              ],
+              index: 0,
+              message: {
+                role: "assistant",
+                content: JSON.stringify({ foods: [chicken] }),
+              },
+              finish_reason: "stop",
             },
           ],
-          usage: { input_tokens: 500, output_tokens: 100 },
+          usage: { prompt_tokens: 500, completion_tokens: 100 },
         }),
     );
     vi.stubGlobal("fetch", fetch);
@@ -315,20 +312,38 @@ describe("parseMealDescription with OpenAI", () => {
       meals: [{ fields: { name: "Piept de pui", kcal: "165" } }],
     });
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
     expect(new Headers(init.headers).get("authorization")).toBe(
-      "Bearer sk-test",
+      "Bearer gsk_test",
     );
     const body = JSON.parse(String(init.body));
     expect(body).toMatchObject({
-      model: "gpt-6-luna",
-      store: false,
-      reasoning: { effort: "low" },
-      max_output_tokens: 4000,
-      text: { format: { type: "json_schema", strict: true } },
+      model: "openai/gpt-oss-120b",
+      max_tokens: 4000,
+      reasoning_effort: "medium",
+      response_format: { type: "json_schema", json_schema: { strict: true } },
     });
-    // No summaries of the model's reasoning: nothing reads them.
-    expect(body.reasoning).not.toHaveProperty("summary");
+    expect(body.messages.map((m: { role: string }) => m.role)).toEqual([
+      "system",
+      "user",
+    ]);
+  });
+
+  it("sends requests to GROQ_BASE_URL when set, for a fake server", async () => {
+    vi.stubEnv("GROQ_API_KEY", "gsk_test");
+    vi.stubEnv("GROQ_BASE_URL", "http://127.0.0.1:4010/v1");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+      async () =>
+        Response.json({ error: { message: "nope" } }, { status: 400 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await parseMealDescription("150 g piept de pui");
+
+    expect(fetch.mock.calls[0][0]).toBe(
+      "http://127.0.0.1:4010/v1/chat/completions",
+    );
   });
 });
 
@@ -339,7 +354,6 @@ describe("parseMealDescription with Claude", () => {
   });
 
   it("uses the app's key and Anthropic's API, not the defaults in the environment", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("APP_ANTHROPIC_API_KEY", "sk-ant-app");
     // What another tool in a hosted dev environment may set for itself.
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-other-tool");
@@ -363,7 +377,10 @@ describe("parseMealDescription with Claude", () => {
     );
     vi.stubGlobal("fetch", fetch);
 
-    const result = await parseMealDescription("150 g piept de pui");
+    const result = await parseMealDescription(
+      "150 g piept de pui",
+      languageModel("claude-haiku-5-5"),
+    );
 
     expect(result).toMatchObject({
       ok: true,
@@ -423,21 +440,12 @@ describe("isParserConfigured", () => {
     vi.unstubAllEnvs();
   });
 
-  it("needs an OpenAI or an Anthropic key", () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("APP_ANTHROPIC_API_KEY", "");
-    expect(isParserConfigured()).toBe(false);
+  it("needs the Groq key, and only that", () => {
+    vi.stubEnv("GROQ_API_KEY", "");
     vi.stubEnv("APP_ANTHROPIC_API_KEY", "sk-ant-app");
-    expect(isParserConfigured()).toBe(true);
-    vi.stubEnv("APP_ANTHROPIC_API_KEY", "");
     vi.stubEnv("OPENAI_API_KEY", "sk-test");
-    expect(isParserConfigured()).toBe(true);
-  });
-
-  it("ignores another tool's key", () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("APP_ANTHROPIC_API_KEY", "");
-    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-other-tool");
     expect(isParserConfigured()).toBe(false);
+    vi.stubEnv("GROQ_API_KEY", "gsk_test");
+    expect(isParserConfigured()).toBe(true);
   });
 });
