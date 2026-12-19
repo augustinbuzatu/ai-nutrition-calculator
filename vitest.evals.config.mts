@@ -12,9 +12,10 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["evals/**/*.eval.ts"],
-    testTimeout: 60_000,
-    // A few calls at a time stays within a new account's rate limits.
-    maxConcurrency: 5,
+    // Groq's free plan allows few tokens per minute: one case at a time, with
+    // room for the provider's retries after a rate limit.
+    testTimeout: 120_000,
+    maxConcurrency: 1,
     // Under a coding agent, Vitest's default reporter hides the logs of
     // passing tests, and with them the report when every case passes.
     reporters: ["default"],

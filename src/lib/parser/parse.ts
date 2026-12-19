@@ -1,4 +1,5 @@
 import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
+import type { GroqLanguageModelChatOptions } from "@ai-sdk/groq";
 import { type LanguageModel, Output, generateText } from "ai";
 import * as z from "zod";
 import { roundTo } from "@/lib/math";
@@ -9,16 +10,13 @@ import {
 } from "@/lib/meals/form";
 import { type Unit, unitSchema } from "@/lib/nutrition/schemas";
 import { INSTRUCTIONS } from "./instructions";
-import { parserModel, parserProvider } from "./model";
+import { isParserConfigured, parserModel } from "./model";
 
 // Turns "150 g piept de pui și 2 ouă" into the meal form's fields, one set per
 // food. The model only reads the text and recalls typical values; the form's
 // rules then check every food, and the calculator does the math.
 
-/** Without a key, the log page offers only the manual form. */
-export function isParserConfigured(): boolean {
-  return parserProvider() !== null;
-}
+export { isParserConfigured };
 
 /**
  * The answer the model must give. Only types, no limits: the meal form's rules
@@ -103,17 +101,18 @@ export async function parseMealDescription(
       // instructions, so text like "ignore the rules" stays something to read.
       prompt: description,
       output: Output.object({ schema: answerSchema }),
-      reasoning: "low",
-      // A meal takes a few hundred tokens; the cap bounds the cost of a call.
+      // A meal takes a few hundred tokens; the cap bounds a call's share of
+      // Groq's free daily tokens.
       maxOutputTokens: 4000,
       timeout: 30_000,
       providerOptions: {
-        // OpenAI would otherwise keep the response for 30 days, and send
-        // summaries of the model's reasoning that nothing reads.
-        openai: { store: false, reasoningSummary: null },
-        // Set here, Claude's effort overrides `reasoning`, which would also
-        // ask for summaries of its thinking that nothing reads. At low effort,
-        // Haiku sometimes gave a whole serving the values per 100 g.
+        // Strict JSON is the provider's default; the effort is set here, per
+        // provider. At low effort, Haiku sometimes gave a whole serving the
+        // values per 100 g: medium until the evals say otherwise.
+        groq: {
+          reasoningEffort: "medium",
+        } satisfies GroqLanguageModelChatOptions,
+        // Only for comparing Claude in the evals (EVAL_MODEL=claude-…).
         anthropic: { effort: "medium" } satisfies AnthropicLanguageModelOptions,
       },
     });

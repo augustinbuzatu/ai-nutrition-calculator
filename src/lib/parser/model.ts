@@ -1,33 +1,34 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { openai } from "@ai-sdk/openai";
+import { createGroq } from "@ai-sdk/groq";
 import type { LanguageModel } from "ai";
 
 /** A model object, not a gateway id string, so middleware can wrap it. */
 type Model = Exclude<LanguageModel, string>;
 
-/** The cheapest current model of each provider; `npm run eval` checks they are good enough. */
-export const PARSER_MODELS = {
-  openai: "gpt-6-luna",
-  anthropic: "claude-haiku-5-5",
-} as const;
-
-export type ParserProvider = keyof typeof PARSER_MODELS;
-
 /**
- * OpenAI when its key is set, else Claude (used until the OpenAI key is in
- * place), else none: the log page then offers only the manual form.
+ * Free on Groq's plan, with strict JSON output; `npm run eval` checks it is
+ * good enough. Other Groq models can be compared with EVAL_MODEL.
  */
-export function parserProvider(): ParserProvider | null {
-  if (process.env.OPENAI_API_KEY) return "openai";
-  if (process.env.APP_ANTHROPIC_API_KEY) return "anthropic";
-  return null;
+export const PARSER_MODEL = "openai/gpt-oss-120b";
+
+/** Without the Groq key, the log page offers only the manual form. */
+export function isParserConfigured(): boolean {
+  return Boolean(process.env.GROQ_API_KEY);
 }
 
 /**
- * Anthropic with the app's key and address, for its models and tools. Never
- * the provider's defaults, ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL: hosted
- * dev environments often set them for other tools, and that base URL would
- * send the app's key to another tool's endpoint.
+ * Groq, with the key from GROQ_API_KEY. GROQ_BASE_URL points it at a fake
+ * server for end-to-end tests; unset, it is Groq's own API.
+ */
+export function groqProvider() {
+  return createGroq({ baseURL: process.env.GROQ_BASE_URL || undefined });
+}
+
+/**
+ * Anthropic with the app's key and address, for the web-search agent until
+ * its free replacement. Never the provider's defaults, ANTHROPIC_API_KEY and
+ * ANTHROPIC_BASE_URL: hosted dev environments often set them for other tools,
+ * and that base URL would send the app's key to another tool's endpoint.
  */
 export function anthropicProvider() {
   return createAnthropic({
@@ -36,13 +37,13 @@ export function anthropicProvider() {
   });
 }
 
-/** The model for an id: "claude-…" goes to Anthropic, anything else to OpenAI. */
+/** The model for an id: "claude-…" goes to Anthropic, anything else to Groq. */
 export function languageModel(modelId: string): Model {
-  if (!modelId.startsWith("claude-")) return openai(modelId);
-  return anthropicProvider()(modelId);
+  if (modelId.startsWith("claude-")) return anthropicProvider()(modelId);
+  return groqProvider()(modelId);
 }
 
-/** The model the app uses now. */
+/** The model the app reads meals with. */
 export function parserModel(): Model {
-  return languageModel(PARSER_MODELS[parserProvider() ?? "openai"]);
+  return languageModel(PARSER_MODEL);
 }

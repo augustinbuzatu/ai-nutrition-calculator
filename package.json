@@ -21,12 +21,12 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.87",
-    "@ai-sdk/openai": "^4.0.101",
+    "@ai-sdk/anthropic": "^4.0.125",
+    "@ai-sdk/groq": "^4.0.99",
     "@base-ui/react": "^1.8.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
-    "ai": "^7.0.150",
+    "ai": "^7.1.14",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
     "lucide-react": "^1.48.0",
