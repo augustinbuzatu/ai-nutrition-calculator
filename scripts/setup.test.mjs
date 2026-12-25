@@ -26,12 +26,12 @@ describe("parseEnv", () => {
   it("reads variables, without comments, blank lines or quotes", () => {
     expect(
       parseEnv(
-        '# A comment\n\nNEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co\r\nAPP_ANTHROPIC_API_KEY="sk-ant-1"\nEMPTY=\n',
+        '# A comment\n\nNEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co\r\nGROQ_API_KEY="gsk_1"\nEMPTY=\n',
       ),
     ).toEqual(
       new Map([
         ["NEXT_PUBLIC_SUPABASE_URL", "https://x.supabase.co"],
-        ["APP_ANTHROPIC_API_KEY", "sk-ant-1"],
+        ["GROQ_API_KEY", "gsk_1"],
         ["EMPTY", ""],
       ]),
     );
@@ -42,11 +42,11 @@ describe("withEnvValue", () => {
   it("replaces an existing line, keeping the comments around it", () => {
     expect(
       withEnvValue(
-        "# The key\nAPP_ANTHROPIC_API_KEY=\n# After\n",
-        "APP_ANTHROPIC_API_KEY",
-        "sk-ant-1",
+        "# The key\nGROQ_API_KEY=\n# After\n",
+        "GROQ_API_KEY",
+        "gsk_1",
       ),
-    ).toBe("# The key\nAPP_ANTHROPIC_API_KEY=sk-ant-1\n# After\n");
+    ).toBe("# The key\nGROQ_API_KEY=gsk_1\n# After\n");
   });
 
   it("adds a line at the end when the variable is not there", () => {
@@ -117,11 +117,11 @@ describe("committedEnvProblems", () => {
   it("refuses secrets and any other variable", () => {
     expect(
       committedEnvProblems(
-        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_secret_x\nAPP_ANTHROPIC_API_KEY=\n",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_secret_x\nGROQ_API_KEY=\n",
       ),
     ).toEqual([
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY holds a secret: it belongs in .env.local.",
-      "APP_ANTHROPIC_API_KEY does not belong in .env: put it in .env.local.",
+      "GROQ_API_KEY does not belong in .env: put it in .env.local.",
     ]);
     expect(
       committedEnvProblems("NEXT_PUBLIC_SUPABASE_URL=sk-ant-api03-x\n"),
@@ -146,8 +146,6 @@ describe("hasAiKey", () => {
     expect(hasAiKey(new Map())).toBe(false);
     expect(hasAiKey(new Map([["GROQ_API_KEY", ""]]))).toBe(false);
     expect(hasAiKey(new Map([["GROQ_API_KEY", "gsk_1"]]))).toBe(true);
-    expect(hasAiKey(new Map([["APP_ANTHROPIC_API_KEY", "sk-ant-1"]]))).toBe(
-      false,
-    );
+    expect(hasAiKey(new Map([["OPENAI_API_KEY", "sk-1"]]))).toBe(false);
   });
 });
