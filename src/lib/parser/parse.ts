@@ -1,4 +1,3 @@
-import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import type { GroqLanguageModelChatOptions } from "@ai-sdk/groq";
 import { type LanguageModel, Output, generateText } from "ai";
 import * as z from "zod";
@@ -106,14 +105,12 @@ export async function parseMealDescription(
       maxOutputTokens: 4000,
       timeout: 30_000,
       providerOptions: {
-        // Strict JSON is the provider's default; the effort is set here, per
-        // provider. At low effort, Haiku sometimes gave a whole serving the
-        // values per 100 g: medium until the evals say otherwise.
+        // Strict JSON is the provider's default. At low effort, models have
+        // given a whole serving the values per 100 g: medium until the evals
+        // say otherwise.
         groq: {
           reasoningEffort: "medium",
         } satisfies GroqLanguageModelChatOptions,
-        // Only for comparing Claude in the evals (EVAL_MODEL=claude-…).
-        anthropic: { effort: "medium" } satisfies AnthropicLanguageModelOptions,
       },
     });
     foods = result.output.foods;

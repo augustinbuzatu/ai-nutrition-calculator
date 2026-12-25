@@ -6,14 +6,15 @@ import {
   type Serving,
   nutritionFactsSchema,
 } from "@/lib/nutrition/schemas";
-import { isOnSites } from "./places";
+import { type OfficialSource, isOnSite } from "./places";
 
-// What the web-search agent answers, and the checks that decide whether to
-// believe it. The agent reads pages the app does not control, so its answer
-// is untrusted input: these checks are plain code, not instructions to it.
+// What the lookup model reads on a restaurant's page, and the checks that
+// decide whether to believe it. The page is one the app does not control, so
+// the answer is untrusted input: these checks are plain code, not
+// instructions to the model.
 
-/** The agent's answer. Types only, every field required, as strict outputs need. */
-export const agentAnswerSchema = z.object({
+/** The model's answer. Types only, every field required, as strict outputs need. */
+export const lookupAnswerSchema = z.object({
   found: z.boolean(),
   basis: z.enum(["per100g", "per100ml", "perServing"]).nullable(),
   kcal: z.number().nullable(),
@@ -23,15 +24,14 @@ export const agentAnswerSchema = z.object({
   servingLabel: z.string().nullable(),
   servingGrams: z.number().nullable(),
   servingMl: z.number().nullable(),
-  sourceUrl: z.string().nullable(),
 });
 
-export type AgentAnswer = z.infer<typeof agentAnswerSchema>;
+export type LookupAnswer = z.infer<typeof lookupAnswerSchema>;
 
-/** A page the agent opened, with its text (null for a PDF, which comes as data). */
-export type FetchedPage = { url: string; text: string | null };
+/** The page the model read: where the app fetched it, and the text it gave the model. */
+export type ReadPage = { url: string; text: string };
 
-/** Values a restaurant or shop publishes, ready for the cache. */
+/** Values a restaurant publishes, ready for the cache. */
 export type PublishedFood = {
   name: string;
   place: string;
@@ -46,99 +46,68 @@ export type PublishedResult =
       reason:
         | "not-found"
         | "off-site"
-        | "not-read"
         | "not-on-page"
         | "implausible"
+        | "other-serving"
         | "failed";
     };
 
-const fetchResultSchema = z.object({
-  type: z.literal("web_fetch_result"),
-  url: z.string(),
-  content: z.object({
-    source: z.object({ type: z.string(), data: z.unknown() }),
-  }),
-});
-
-/** The pages the agent opened with web_fetch, from the parts of its answer. */
-export function fetchedPages(parts: readonly unknown[]): FetchedPage[] {
-  const pages: FetchedPage[] = [];
-  for (const part of parts) {
-    if (!isFetchResult(part)) continue;
-    const result = fetchResultSchema.safeParse(part.output);
-    if (!result.success) continue;
-    const { source } = result.data.content;
-    pages.push({
-      url: result.data.url,
-      text:
-        source.type === "text" && typeof source.data === "string"
-          ? source.data
-          : null,
-    });
-  }
-  return pages;
-}
-
-function isFetchResult(part: unknown): part is { output: unknown } {
-  return (
-    typeof part === "object" &&
-    part !== null &&
-    "type" in part &&
-    part.type === "tool-result" &&
-    "toolName" in part &&
-    part.toolName === "web_fetch" &&
-    "output" in part
-  );
-}
-
 /**
- * The agent's answer as values to use, or why not. It must have opened the
- * page it names as the source, on the place's official site when the app
- * knows it, and the energy, protein and serving size it reports must appear
- * on that page: an agent that answers from search snippets or memory can
- * invent numbers, and once did (170 kcal for strips published at 252).
+ * The model's answer as values to use, or why not. The page must be on the
+ * place's official site, and the energy, protein and serving size the model
+ * reports must appear in the text it read: a model that answers from memory
+ * can invent numbers, and once did (170 kcal for strips published at 252).
+ * The basis is the one the site publishes in, and values per serving must be
+ * for as many pieces as the serving eaten.
  */
 export function checkPublishedFood({
   answer,
-  pages,
-  sites,
+  page,
+  source,
   name,
   place,
+  eaten,
 }: {
-  answer: AgentAnswer;
-  pages: readonly FetchedPage[];
-  /** The place's official sites, or null for a place the app does not know. */
-  sites: readonly string[] | null;
+  answer: LookupAnswer;
+  page: ReadPage;
+  source: Pick<OfficialSource, "site" | "publishes">;
   name: string;
   place: string;
+  /** What one serving eaten is ("1 nugget"), or null for grams or millilitres. */
+  eaten: string | null;
 }): PublishedResult {
-  const { basis, kcal, proteinG, carbsG, fatG, sourceUrl } = answer;
+  const { kcal, proteinG, carbsG, fatG } = answer;
   if (
     !answer.found ||
-    basis === null ||
     kcal === null ||
     proteinG === null ||
     carbsG === null ||
-    fatG === null ||
-    sourceUrl === null
+    fatG === null
   ) {
     return { ok: false, reason: "not-found" };
   }
-  if (sites && !isOnSites(sourceUrl, sites)) {
+  if (!isOnSite(page.url, source.site)) {
     return { ok: false, reason: "off-site" };
   }
-  const page = pages.find((fetched) => samePage(fetched.url, sourceUrl));
-  if (!page) return { ok: false, reason: "not-read" };
 
-  const serving = servingFrom(answer);
-  if (page.text !== null) {
-    const reported = [kcal, proteinG, serving?.grams, serving?.ml];
-    const text = page.text;
-    if (
-      reported.some((value) => value !== undefined && !appearsIn(text, value))
-    ) {
-      return { ok: false, reason: "not-on-page" };
-    }
+  const basis = publishedBasis(source.publishes, answer.basis);
+  if (!basis) return { ok: false, reason: "implausible" };
+  const serving = servingFrom(answer, basis);
+  const reported = [kcal, proteinG, serving?.grams, serving?.ml];
+  if (
+    reported.some(
+      (value) => value !== undefined && !appearsIn(page.text, value),
+    )
+  ) {
+    return { ok: false, reason: "not-on-page" };
+  }
+  // McDonald's gives the values of 4, 6 or 9 McNuggets: not one nugget's.
+  if (
+    basis === "perServing" &&
+    serving &&
+    (pieceCount(serving.label) ?? 1) !== (pieceCount(eaten ?? "") ?? 1)
+  ) {
+    return { ok: false, reason: "other-serving" };
   }
 
   const facts = nutritionFactsSchema.safeParse({
@@ -152,13 +121,46 @@ export function checkPublishedFood({
   ) {
     return { ok: false, reason: "implausible" };
   }
-  return { ok: true, food: { name, place, facts: facts.data, sourceUrl } };
+  return {
+    ok: true,
+    food: { name, place, facts: facts.data, sourceUrl: page.url },
+  };
 }
 
-/** One piece or serving, if the answer says what it is and it fits the form. */
-function servingFrom(answer: AgentAnswer): Serving | undefined {
-  const label = answer.servingLabel?.trim();
-  if (!label || label.length > MEAL_LIMITS.servingLabel) return undefined;
+/**
+ * The basis of the values: per serving where the site publishes so, else per
+ * 100 g or 100 ml as the model read it; null when the two disagree.
+ */
+function publishedBasis(
+  publishes: OfficialSource["publishes"],
+  read: LookupAnswer["basis"],
+): NutritionFacts["basis"] | null {
+  if (publishes === "perServing") return "perServing";
+  return read === "per100g" || read === "per100ml" ? read : null;
+}
+
+/**
+ * One piece or serving, if the answer says what it is and it fits the form.
+ * Values per serving always have one: McDonald's gives a Big Mac's values
+ * per "portie", without naming it. Values per 100 g need one piece: the model
+ * once gave "3 buc." and 90 g for strips published as "1 buc. 30g / 3 buc.
+ * 90g", which would count 3 strips as 9.
+ */
+function servingFrom(
+  answer: LookupAnswer,
+  basis: NutritionFacts["basis"],
+): Serving | undefined {
+  const named = answer.servingLabel?.trim();
+  const label =
+    named && named.length <= MEAL_LIMITS.servingLabel
+      ? named
+      : basis === "perServing"
+        ? "1 serving"
+        : undefined;
+  if (!label) return undefined;
+  if (basis !== "perServing" && (pieceCount(label) ?? 1) > 1) {
+    return undefined;
+  }
   return {
     label,
     ...(answer.servingGrams && answer.servingGrams > 0
@@ -170,18 +172,16 @@ function servingFrom(answer: AgentAnswer): Serving | undefined {
   };
 }
 
-/** Same host (with or without www) and path; the query may differ ("?v=23"). */
-function samePage(a: string, b: string): boolean {
-  const key = (url: string) => {
-    try {
-      const { hostname, pathname } = new URL(url);
-      return `${hostname.replace(/^www\./, "")}${pathname.replace(/\/$/, "")}`;
-    } catch {
-      return null;
-    }
-  };
-  const keyA = key(a);
-  return keyA !== null && keyA === key(b);
+const SIZE_UNITS = new Set(["g", "gr", "kg", "mg", "ml", "cl", "dl", "l"]);
+
+/**
+ * How many pieces a serving's label counts ("6 buc." and "6 nuggets": 6), or
+ * null when it does not count them ("porție medie", "330 ml").
+ */
+export function pieceCount(label: string): number | null {
+  const match = /^\s*(\d+)\s*(\p{L}+)/u.exec(label);
+  if (!match || SIZE_UNITS.has(match[2].toLowerCase())) return null;
+  return Number(match[1]);
 }
 
 /**

@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { PARSER_MODEL, languageModel } from "./model";
+import {
+  LOOKUP_MODEL,
+  PARSER_MODEL,
+  languageModel,
+  lookupModel,
+  parserModel,
+} from "./model";
 
-describe("languageModel", () => {
-  it.each([
-    [PARSER_MODEL, "groq"],
-    ["openai/gpt-oss-20b", "groq"],
-    ["claude-haiku-5-5", "anthropic"],
-  ])("sends %s to %s", (modelId, provider) => {
-    const model = languageModel(modelId);
-    expect(model.provider.startsWith(provider)).toBe(true);
-    expect(model.modelId).toBe(modelId);
+describe("models", () => {
+  it("reads meals and looks food up on Groq, with a quota each", () => {
+    expect(parserModel().provider).toMatch(/^groq/);
+    expect(parserModel().modelId).toBe(PARSER_MODEL);
+    expect(lookupModel().provider).toMatch(/^groq/);
+    expect(lookupModel().modelId).toBe(LOOKUP_MODEL);
+    expect(LOOKUP_MODEL).not.toBe(PARSER_MODEL);
+  });
+
+  it("sends any other model id to Groq", () => {
+    const model = languageModel("qwen/qwen3-32b");
+    expect(model.provider).toMatch(/^groq/);
+    expect(model.modelId).toBe("qwen/qwen3-32b");
   });
 });

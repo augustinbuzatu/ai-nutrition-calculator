@@ -1,21 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { takeAiUse } from "@/lib/ai/access";
 import type { ParsedMeal } from "@/lib/parser/parse";
-import { findPublishedFood, isAgentConfigured } from "./agent";
 import type { CachedFood } from "./cache";
+import { findPublishedFood } from "./lookup";
 import type { PublishedFood } from "./published";
 import { saveFood, searchFoods } from "./queries";
 import { resolveMeals } from "./resolve";
 
-// The database and the agent are replaced: these tests cover what
+// The database and the lookup are replaced: these tests cover what
 // resolveMeals does with their answers. supabase/tests covers the search,
-// agent.test.ts and published.test.ts the agent.
+// lookup.test.ts, pages.test.ts and published.test.ts the lookup.
 vi.mock("./queries", () => ({ searchFoods: vi.fn(), saveFood: vi.fn() }));
 vi.mock("@/lib/ai/access", () => ({ takeAiUse: vi.fn() }));
-vi.mock("./agent", () => ({
-  findPublishedFood: vi.fn(),
-  isAgentConfigured: vi.fn(),
-}));
+vi.mock("./lookup", () => ({ findPublishedFood: vi.fn() }));
 
 const estimate = (name: string, place: string | null = null): ParsedMeal => ({
   fields: {
@@ -59,7 +56,6 @@ const published: PublishedFood = {
 
 beforeEach(() => {
   vi.mocked(searchFoods).mockResolvedValue([]);
-  vi.mocked(isAgentConfigured).mockReturnValue(true);
   vi.mocked(takeAiUse).mockResolvedValue({ ok: true });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -83,7 +79,7 @@ describe("resolveMeals", () => {
     expect(cached.fields).toMatchObject({ kcal: "130", amount: "3" });
     expect(cached.note).toBe("Values from kfc.ro.");
     expect(estimated).toEqual(estimate("Hot Wings"));
-    // The cache knew the strips: no web search, which costs money.
+    // The cache knew the strips: no lookup, which uses up free requests.
     expect(findPublishedFood).not.toHaveBeenCalled();
   });
 
@@ -108,7 +104,7 @@ describe("resolveMeals", () => {
     expect(meal.note).toBe("Values from kfc.ro.");
   });
 
-  it("never searches the web for food without a place", async () => {
+  it("never looks up food without a place", async () => {
     const [meal] = await resolveMeals([estimate("Piept de pui")]);
 
     expect(meal).toEqual(estimate("Piept de pui"));
@@ -169,7 +165,7 @@ describe("resolveMeals", () => {
     expect(console.error).toHaveBeenCalledOnce();
   });
 
-  it("takes one of the day's lookups for each web search, and only then", async () => {
+  it("takes one of the day's lookups for each lookup, and only then", async () => {
     vi.mocked(findPublishedFood).mockResolvedValue({
       ok: false,
       reason: "not-found",
@@ -200,12 +196,37 @@ describe("resolveMeals", () => {
     );
   });
 
-  it("does not search the web without the Anthropic key", async () => {
-    vi.mocked(isAgentConfigured).mockReturnValue(false);
+  it("keeps the estimate, without a lookup, for a place it cannot read", async () => {
+    const [meal] = await resolveMeals([estimate("Shaorma", "Dristor Kebab")]);
 
-    const [meal] = await resolveMeals([estimate("KFC Crispy Strips", "KFC")]);
-
-    expect(meal).toEqual(estimate("KFC Crispy Strips", "KFC"));
+    expect(meal).toEqual(estimate("Shaorma", "Dristor Kebab"));
+    expect(takeAiUse).not.toHaveBeenCalled();
     expect(findPublishedFood).not.toHaveBeenCalled();
+  });
+
+  it("says when the site's values are for another serving size", async () => {
+    vi.mocked(findPublishedFood).mockResolvedValue({
+      ok: false,
+      reason: "other-serving",
+    });
+
+    const [meal] = await resolveMeals([estimate("McNuggets", "McDonald's")]);
+
+    expect(meal.note).toBe(
+      "Assumed regular strips. mcdonalds.ro publishes values for another serving size, so the values are estimated.",
+    );
+  });
+
+  it("says when the site could not be read, rather than not found", async () => {
+    vi.mocked(findPublishedFood).mockResolvedValue({
+      ok: false,
+      reason: "failed",
+    });
+
+    const [meal] = await resolveMeals([estimate("Big Mac", "McDonald's")]);
+
+    expect(meal.note).toBe(
+      "Assumed regular strips. mcdonalds.ro could not be read right now, so the values are estimated.",
+    );
   });
 });
