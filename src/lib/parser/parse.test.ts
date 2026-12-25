@@ -165,6 +165,37 @@ describe("parseMealDescription", () => {
     });
   });
 
+  it("writes the model's spaces as plain ones", async () => {
+    // gpt-oss on Groq wrote "Big\u00a0Mac", which matched no typed name.
+    const result = await parseMealDescription(
+      "un Big Mac",
+      modelFinding({
+        ...eggs,
+        name: " Big\u00a0Mac ",
+        servingLabel: "1\u202fburger",
+        note: "Assumed\u00a0the  usual size.",
+        place: " McDonald\u2019s\u00a0",
+      }),
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.meals[0]).toMatchObject({
+      fields: { name: "Big Mac", servingLabel: "1 burger" },
+      note: "Assumed the usual size.",
+      place: "McDonald\u2019s",
+    });
+  });
+
+  it("drops a note or a place that is only spaces", async () => {
+    const result = await parseMealDescription(
+      "2 ouă",
+      modelFinding({ ...eggs, note: " \u00a0", place: "\u00a0" }),
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.meals[0]).toMatchObject({ note: null, place: null });
+  });
+
   it("rounds values to two decimals", async () => {
     const result = await parseMealDescription(
       "a can of cola",

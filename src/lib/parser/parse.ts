@@ -138,17 +138,18 @@ export async function parseMealDescription(
     ok: true,
     meals: foods.map((food) => ({
       fields: toMealFields(food),
-      note: food.note,
-      place: food.place?.trim() || null,
+      note: food.note === null ? null : plainSpaces(food.note) || null,
+      place: food.place === null ? null : plainSpaces(food.place) || null,
     })),
   };
 }
 
 function toMealFields(food: ParsedFood): MealFields {
   return {
-    name: food.name,
+    name: plainSpaces(food.name),
     basis: BASIS_FOR_UNIT[food.unit],
-    servingLabel: food.unit === "serving" ? (food.servingLabel ?? "") : "",
+    servingLabel:
+      food.unit === "serving" ? plainSpaces(food.servingLabel ?? "") : "",
     kcal: toField(food.kcal),
     proteinG: toField(food.proteinG),
     carbsG: toField(food.carbsG),
@@ -156,6 +157,14 @@ function toMealFields(food: ParsedFood): MealFields {
     amount: toField(food.amount),
     unit: food.unit,
   };
+}
+
+/**
+ * Text with ordinary single spaces. gpt-oss writes "Big Mac" and "1 burger"
+ * with non-breaking spaces, which look the same but match nothing typed.
+ */
+function plainSpaces(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
 // Two decimals are plenty for an estimate, and a can is still 0.33 l.

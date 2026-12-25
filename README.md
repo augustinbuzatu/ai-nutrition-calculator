@@ -161,7 +161,23 @@ The report lists what the model found for each case, with what one serving is ("
 
 ### Baseline
 
-The baseline for `gpt-oss-120b` on Groq comes with the first runs on its key. Before it, Claude Haiku 5.5 at medium effort, November 2026, 25 cases over 6 runs:
+`openai/gpt-oss-120b` on Groq's free plan, at medium effort, December 2026, 25 cases over 2 runs:
+
+| Cases passed (of 25) | Cost per run | Tokens per call (average) | Time per call (average) |
+| -------------------- | ------------ | ------------------------- | ----------------------- |
+| 20 in both runs      | free         | about 1,200 in, 360 out   | 0.7 s                   |
+
+It finds the right foods, amounts, units and places, and resists the text that tries to give it orders. What fails is the size of a portion it has to guess, always on the low side:
+
+- **"O farfurie mare de pui"** at 250 to 300 kcal, and **ciorbă de burtă** at 150 kcal a bowl (both runs).
+- **3 pieces of KFC chicken** at 360 kcal, where KFC Romania publishes 558 (both runs). In the app, the lookup on kfc.ro replaces that estimate.
+- **Raw rice read as cooked**, a portion of sarmale at 250 kcal, and Zuzu milk at 60 kcal per 100 ml instead of 46 (1 run each).
+
+The first run also failed the Big Mac for a reason the score alone would not show: the model wrote "Big Mac" with a non-breaking space, so the name matched nothing typed. The parser now turns every space in the model's text into a plain one.
+
+One run uses 25 of the free plan's 100 requests a day for `gpt-oss-120b`, so the evals run rarely, and the app's own daily limit stays below 100.
+
+Before Groq, Claude Haiku 5.5 at medium effort, November 2026, 25 cases over 6 runs:
 
 | Cases passed (of 25)                    | Cost per run | Time per call (average) |
 | --------------------------------------- | ------------ | ----------------------- |
