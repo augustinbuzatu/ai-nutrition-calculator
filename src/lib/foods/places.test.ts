@@ -1,27 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { isOnSites, officialSites } from "./places";
+import { isOnSite, officialSource } from "./places";
 
-describe("officialSites", () => {
+describe("officialSource", () => {
   it("knows a chain however its name is written", () => {
-    expect(officialSites("KFC")).toEqual(["kfc.ro"]);
-    expect(officialSites("kfc România")).toEqual(["kfc.ro"]);
-    expect(officialSites("McDonald's")).toEqual(["mcdonalds.ro"]);
-    expect(officialSites("Mega Image")).toEqual(["mega-image.ro"]);
-    expect(officialSites("mega-image")).toEqual(["mega-image.ro"]);
+    expect(officialSource("KFC")?.site).toBe("kfc.ro");
+    expect(officialSource("kfc România")?.site).toBe("kfc.ro");
+    expect(officialSource("McDonald's")?.site).toBe("mcdonalds.ro");
+    expect(officialSource("Mc Donalds")?.site).toBe("mcdonalds.ro");
+  });
+
+  it("reads McDonald's pages without www, which turns programs away", () => {
+    expect(officialSource("McDonald's")?.origin).toBe("https://mcdonalds.ro");
   });
 
   it("does not know other places", () => {
-    expect(officialSites("Bistro Ana")).toBeNull();
-    expect(officialSites("")).toBeNull();
+    expect(officialSource("Bistro Ana")).toBeNull();
+    expect(officialSource("Mega Image")).toBeNull();
+    expect(officialSource("")).toBeNull();
   });
 });
 
-describe("isOnSites", () => {
-  it("accepts the site and its subdomains, nothing else", () => {
-    expect(isOnSites("https://kfc.ro/a.pdf", ["kfc.ro"])).toBe(true);
-    expect(isOnSites("https://www.kfc.ro/meniu", ["kfc.ro"])).toBe(true);
-    expect(isOnSites("https://fakekfc.ro/meniu", ["kfc.ro"])).toBe(false);
-    expect(isOnSites("https://kfc.ro.evil.example/", ["kfc.ro"])).toBe(false);
-    expect(isOnSites("not a url", ["kfc.ro"])).toBe(false);
+describe("isOnSite", () => {
+  it("accepts the site and its subdomains over HTTPS, nothing else", () => {
+    expect(isOnSite("https://kfc.ro/a.pdf", "kfc.ro")).toBe(true);
+    expect(isOnSite("https://www.kfc.ro/meniu", "kfc.ro")).toBe(true);
+    expect(isOnSite("http://kfc.ro/meniu", "kfc.ro")).toBe(false);
+    expect(isOnSite("https://fakekfc.ro/meniu", "kfc.ro")).toBe(false);
+    expect(isOnSite("https://kfc.ro.evil.example/", "kfc.ro")).toBe(false);
+    expect(isOnSite("not a url", "kfc.ro")).toBe(false);
   });
 });

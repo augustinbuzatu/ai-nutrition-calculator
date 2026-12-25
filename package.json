@@ -21,7 +21,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/groq": "^4.0.99",
     "@base-ui/react": "^1.8.0",
     "@supabase/ssr": "^0.12.7",
